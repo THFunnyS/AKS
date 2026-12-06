@@ -1,6 +1,7 @@
 package org.example.service;
 
 import org.example.dto.OrderDto;
+import org.example.jms.ChangePublisher;
 import org.example.model.Customer;
 import org.example.model.CustomerOrder;
 import org.example.repository.CustomerRepo;
@@ -14,10 +15,12 @@ import java.util.List;
 public class OrderService {
     private final OrderRepo orderRepo;
     private final CustomerRepo customerRepo;
+    private final ChangePublisher publisher;
 
-    public OrderService(OrderRepo orderRepo, CustomerRepo customerRepo) {
+    public OrderService(OrderRepo orderRepo, CustomerRepo customerRepo, ChangePublisher publisher) {
         this.orderRepo = orderRepo;
         this.customerRepo = customerRepo;
+        this.publisher = publisher;
     }
 
     // READ: Получить все заказы
@@ -54,7 +57,9 @@ public class OrderService {
         CustomerOrder order = new CustomerOrder();
         copyToEntity(dto, order);
 
-        return convertToDto(orderRepo.save(order));
+        CustomerOrder saved = orderRepo.save(order);
+        publisher.publish("INSERT", "CustomerOrder", saved.getId(), describe(saved), saved.getTotalSum());
+        return convertToDto(saved);
     }
 
     // UPDATE: Обновить заказ
@@ -63,13 +68,24 @@ public class OrderService {
         CustomerOrder order = findOrder(id);
         validateOrder(dto);
         copyToEntity(dto, order);
-        return convertToDto(orderRepo.save(order));
+        CustomerOrder saved = orderRepo.save(order);
+        publisher.publish("UPDATE", "CustomerOrder", saved.getId(), describe(saved), saved.getTotalSum());
+        return convertToDto(saved);
     }
 
     // DELETE: Удалить заказ
     @Transactional
     public void deleteOrder(Long id) {
-        orderRepo.delete(findOrder(id));
+        CustomerOrder order = findOrder(id);
+        String details = describe(order);
+        orderRepo.delete(order);
+        publisher.publish("DELETE", "CustomerOrder", id, details, order.getTotalSum());
+    }
+
+    private String describe(CustomerOrder o) {
+        return "orderDate=" + o.getOrderDate() + ", totalSum=" + o.getTotalSum()
+                + ", status=" + o.getStatus()
+                + ", customerId=" + (o.getCustomer() == null ? null : o.getCustomer().getId());
     }
 
     private CustomerOrder findOrder(Long id) {

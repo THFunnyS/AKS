@@ -1,6 +1,7 @@
 package org.example.service;
 
 import org.example.dto.CustomerDto;
+import org.example.jms.ChangePublisher;
 import org.example.model.Customer;
 import org.example.repository.CustomerRepo;
 import org.example.repository.OrderRepo;
@@ -13,10 +14,12 @@ import java.util.List;
 public class CustomerService {
     private final CustomerRepo customerRepo;
     private final OrderRepo orderRepo;
+    private final ChangePublisher publisher;
 
-    public CustomerService(CustomerRepo customerRepo, OrderRepo orderRepo) {
+    public CustomerService(CustomerRepo customerRepo, OrderRepo orderRepo, ChangePublisher publisher) {
         this.customerRepo = customerRepo;
         this.orderRepo = orderRepo;
+        this.publisher = publisher;
     }
 
     // READ: Получить всех покупателей
@@ -53,7 +56,9 @@ public class CustomerService {
         Customer customer = new Customer();
         copyToEntity(dto, customer);
 
-        return convertToDto(customerRepo.save(customer));
+        Customer saved = customerRepo.save(customer);
+        publisher.publish("INSERT", "Customer", saved.getId(), describe(saved));
+        return convertToDto(saved);
     }
 
     // UPDATE: обновить покупателя
@@ -63,7 +68,9 @@ public class CustomerService {
         validateCustomer(dto, id);
         copyToEntity(dto, customer);
 
-        return convertToDto(customerRepo.save(customer));
+        Customer saved = customerRepo.save(customer);
+        publisher.publish("UPDATE", "Customer", saved.getId(), describe(saved));
+        return convertToDto(saved);
     }
 
     // DELETE: удалить покупателя
@@ -75,7 +82,13 @@ public class CustomerService {
             throw new IllegalStateException("Нельзя удалить покупателя, у которого есть заказы");
         }
 
+        String details = describe(customer);
         customerRepo.delete(customer);
+        publisher.publish("DELETE", "Customer", id, details);
+    }
+
+    private String describe(Customer c) {
+        return "name=" + c.getName() + ", email=" + c.getEmail() + ", phone=" + c.getPhone();
     }
 
     private Customer findCustomer(Long id) {
